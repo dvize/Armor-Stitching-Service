@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using BepInEx.Logging;
 using Comfort.Common;
 using EFT;
@@ -11,6 +12,9 @@ namespace armorMod
 {
     internal class AssComponent : MonoBehaviour
     {
+        // REQUIRED for IL2CPP MonoBehaviours
+        public AssComponent(IntPtr pointer) : base(pointer) { }
+
         internal static ManualLogSource Logger;
         internal static GameWorld gameWorld;
         internal static Player player;
@@ -21,18 +25,18 @@ namespace armorMod
 
         internal static List<EquipmentSlot> equipmentSlotDictionary = new List<EquipmentSlot>
         {
-            { EquipmentSlot.ArmorVest},
-            { EquipmentSlot.TacticalVest},
-            { EquipmentSlot.Eyewear},
-            { EquipmentSlot.FaceCover},
-            { EquipmentSlot.Headwear},
+            EquipmentSlot.ArmorVest,
+            EquipmentSlot.TacticalVest,
+            EquipmentSlot.Eyewear,
+            EquipmentSlot.FaceCover,
+            EquipmentSlot.Headwear,
         };
 
         internal static List<EquipmentSlot> weaponSlotDictionary = new List<EquipmentSlot>
         {
-            { EquipmentSlot.FirstPrimaryWeapon },
-            { EquipmentSlot.SecondPrimaryWeapon },
-            { EquipmentSlot.Holster },
+            EquipmentSlot.FirstPrimaryWeapon,
+            EquipmentSlot.SecondPrimaryWeapon,
+            EquipmentSlot.Holster,
         };
 
         private void Awake()
@@ -44,7 +48,19 @@ namespace armorMod
         private void Start()
         {
             player = gameWorld.MainPlayer;
-            inventoryController = (InventoryController)AccessTools.Field(typeof(Player), "_inventoryController").GetValue(player);
+
+            // SPT 5.0 Porting Note: Many private fields were changed to public properties by BSG.
+            // We attempt to access it as a Property first, falling back to Field if necessary.
+            var invControllerProp = AccessTools.Property(typeof(Player), "InventoryController");
+            if (invControllerProp != null)
+            {
+                inventoryController = (InventoryController)invControllerProp.GetValue(player);
+            }
+            else
+            {
+                inventoryController = (InventoryController)AccessTools.Field(typeof(Player), "_inventoryController").GetValue(player);
+            }
+
             player.BeingHitAction += ResetTimeSinceLastHit;
             Logger.LogDebug("AssComponent enabled successfully.");
         }
@@ -60,13 +76,11 @@ namespace armorMod
                 {
                     RepairItems(equipmentSlotDictionary, true);
                 }
-
                 if (timeSinceLastHit >= AssPlugin.weaponTimeDelayRepairInSec.Value && AssPlugin.WeaponServiceMode.Value)
                 {
                     RepairItems(weaponSlotDictionary, false);
                 }
-
-                timeSinceLastRepair = 0f; 
+                timeSinceLastRepair = 0f;
             }
         }
 
@@ -77,10 +91,10 @@ namespace armorMod
 
             foreach (var slot in slots)
             {
-                var slotContents = GetEquipSlot(slot);
-                if (slotContents?.ContainedItem == null) continue;
+                var currentSlotContents = GetEquipSlot(slot);
+                if (currentSlotContents?.ContainedItem == null) continue;
 
-                foreach (Item item in slotContents.ContainedItem.GetAllItems())
+                foreach (Item item in currentSlotContents.ContainedItem.GetAllItems())
                 {
                     if (isArmor)
                     {
@@ -134,7 +148,8 @@ namespace armorMod
             if (Singleton<IBotGame>.Instantiated)
             {
                 gameWorld = Singleton<GameWorld>.Instance;
-                gameWorld.GetOrAddComponent<AssComponent>();
+                // IL2CPP requires calling GetOrAddComponent on the GameObject
+                gameWorld.gameObject.GetOrAddComponent<AssComponent>();
             }
         }
     }
